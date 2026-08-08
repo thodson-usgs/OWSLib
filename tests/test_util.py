@@ -125,8 +125,7 @@ def test_getXMLTree_invalid():
 
 
 def test_time_zone_utc():
-    now = datetime.utcnow()
-    as_utc = now.replace(tzinfo=timezone.utc)
+    as_utc = datetime.now(timezone.utc)
     assert as_utc.isoformat()[-6:] == "+00:00"
 
 

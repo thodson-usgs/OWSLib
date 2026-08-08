@@ -688,7 +688,7 @@ Would be 2006-07-27T21:10:00Z, not 'now'
     except Exception:
         att = testXMLValue(element.attrib.get('indeterminatePosition'), True)
         if att and att == 'now':
-            dt = datetime.utcnow().replace(tzinfo=timezone.utc)
+            dt = datetime.now(timezone.utc)
         else:
             dt = None
     return dt
