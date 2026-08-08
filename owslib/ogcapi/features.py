@@ -130,6 +130,25 @@ class Features(Collections):
         @returns: feature results
         """
 
+        return self._request(**self._item_request_args(collection_id, kwargs))
+
+    def _item_request_args(self, collection_id: str, kwargs: dict) -> dict:
+        """
+        normalize item query parameters into ``_request`` arguments
+
+        Shared by ``collection_items`` and the paginating variants so the
+        parameter handling cannot drift between them.
+
+        @type collection_id: string
+        @param collection_id: id of collection
+        @type kwargs: dict
+        @param kwargs: query parameters as passed by the caller
+
+        @returns: ``dict`` of keyword arguments for ``_request``
+        """
+
+        kwargs = deepcopy(kwargs)
+
         if 'bbox' in kwargs:
             kwargs['bbox'] = ','.join(list(map(str, kwargs['bbox'])))
         if 'datetime_' in kwargs:
@@ -150,10 +169,87 @@ class Features(Collections):
             kwargs2 = deepcopy(kwargs)
             cql = kwargs2.pop('cql')
             path = f'collections/{collection_id}/items?{urlencode(kwargs2)}'
-            return self._request(method='POST', path=path, data=cql, kwargs=kwargs2)
-        else:
-            path = f'collections/{collection_id}/items'
-            return self._request(path=path, kwargs=kwargs)
+            return {
+                'method': 'POST',
+                'path': path,
+                'data': cql,
+                'kwargs': kwargs2
+            }
+
+        return {
+            'path': f'collections/{collection_id}/items',
+            'kwargs': kwargs
+        }
+
+    def collection_items_pages(self, collection_id: str,
+                               max_pages: int = None, **kwargs: dict):
+        """
+        implements /collection/{collectionId}/items with paging
+
+        Yields each page of features in turn, following the ``next`` link
+        described by OGC API - Features Part 1: Core. Accepts the same
+        query parameters as ``collection_items``.
+
+        Prefer this over ``collection_items_all`` for large collections: it
+        holds one page in memory at a time, and the caller may stop early.
+
+        @type collection_id: string
+        @param collection_id: id of collection
+        @type max_pages: int
+        @param max_pages: stop after this many pages; ``None`` (default)
+                          fetches every page
+
+        @returns: generator of feature collection ``dict`` pages
+        """
+
+        yield from self._paginate(
+            max_pages=max_pages,
+            **self._item_request_args(collection_id, kwargs))
+
+    def collection_items_all(self, collection_id: str, max_pages: int = None,
+                             **kwargs: dict) -> dict:
+        """
+        implements /collection/{collectionId}/items, following all pages
+
+        Convenience wrapper over ``collection_items_pages`` returning a
+        single feature collection. Every feature is held in memory, so
+        prefer ``collection_items_pages`` for large collections.
+
+        ``numberReturned`` reports the combined feature count. Paging links
+        are dropped, since they describe the first page rather than the
+        combined result.
+
+        @type collection_id: string
+        @param collection_id: id of collection
+        @type max_pages: int
+        @param max_pages: stop after this many pages; ``None`` (default)
+                          fetches every page
+
+        @returns: feature results as a single ``dict``
+        """
+
+        result = None
+        features = []
+
+        pages = self.collection_items_pages(collection_id,
+                                            max_pages=max_pages, **kwargs)
+
+        for page in pages:
+            if result is None:
+                result = deepcopy(page)
+            features.extend(page.get('features') or [])
+
+        if result is None:
+            return {}
+
+        result['features'] = features
+        result['numberReturned'] = len(features)
+        result['links'] = [
+            link for link in result.get('links', [])
+            if link.get('rel') not in ['next', 'prev', 'previous']
+        ]
+
+        return result
 
     def collection_item(self, collection_id: str, identifier: str) -> dict:
         """

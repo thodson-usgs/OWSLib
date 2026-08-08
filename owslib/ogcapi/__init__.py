@@ -9,7 +9,7 @@
 from copy import deepcopy
 import json
 import logging
-from urllib.parse import urlencode, urljoin
+from urllib.parse import urlencode, urljoin, urlparse, urlunparse
 
 import requests
 import yaml
@@ -23,6 +23,61 @@ LOGGER = logging.getLogger(__name__)
 REQUEST_HEADERS = {
     'User-Agent': f'OWSLib {__version__} (https://owslib.readthedocs.io)'
 }
+
+
+def next_page_url(links: list, current_url: str) -> str:
+    """
+    Find the next page's URL among a set of OGC API links
+
+    OGC API - Features Part 1: Core describes paging through a link with
+    relation ``next``. The href is treated as opaque and followed as given:
+    implementations differ on its form -- pygeoapi and ldproxy emit
+    offset-based links, others an opaque cursor -- so it must never be parsed
+    or reconstructed. Relative hrefs are resolved against ``current_url``.
+
+    Two guards apply, because the href arrives in the response *body* and is
+    therefore chosen by the server rather than by the caller:
+
+    - a link pointing at a different host is refused, since the request's
+      headers and credentials were prepared for the original host
+    - userinfo (``user:pass@``) is stripped, which ``requests`` would
+      otherwise turn into an Authorization header on the follow-up request
+
+    @type links: list
+    @param links: ``links`` array from an OGC API response
+    @type current_url: string
+    @param current_url: URL the links were retrieved from
+
+    @returns: next page URL as a string, or None when there is no next page
+    """
+
+    for link in links:
+        if link.get('rel') != 'next':
+            continue
+
+        href = link.get('href')
+
+        if not href:
+            return None
+
+        next_url = urljoin(current_url, href)
+        parsed = urlparse(next_url)
+
+        if parsed.hostname != urlparse(current_url).hostname:
+            raise RuntimeError(
+                f'Refusing to follow cross-host next link: {parsed.hostname} '
+                f'!= {urlparse(current_url).hostname}')
+
+        if parsed.username or parsed.password:
+            LOGGER.debug('Stripping userinfo from next link')
+            netloc = parsed.hostname or ''
+            if parsed.port is not None:
+                netloc = f'{netloc}:{parsed.port}'
+            next_url = urlunparse(parsed._replace(netloc=netloc))
+
+        return next_url
+
+    return None
 
 
 class API:
@@ -152,7 +207,7 @@ class API:
 
     def _request(self, method: str = 'GET', path: str = None,
                  data: str = None, as_dict: bool = True,
-                 kwargs: dict = {}) -> dict:
+                 kwargs: dict = {}, url: str = None) -> dict:
         """
         helper function for request/response patterns against OGC API endpoints
 
@@ -166,11 +221,15 @@ class API:
         @param as_dict: whether to return JSON dict (default ``True``)
         @type kwargs: string
         @param kwargs: ``dict`` of keyword value pair request parameters
+        @type url: string
+        @param url: fully qualified URL to request, bypassing ``path``
+                    construction; used to follow paging links
 
         @returns: response as JSON ``dict``
         """
 
-        url = self._build_url(path)
+        if url is None:
+            url = self._build_url(path)
         self.request = url
 
         LOGGER.debug(f'Method: {method}')
@@ -206,6 +265,62 @@ class API:
                 return response.json()
         else:
             return response.content
+
+    def _paginate(self, path: str = None, method: str = 'GET',
+                  data: str = None, kwargs: dict = None,
+                  max_pages: int = None):
+        """
+        helper generator yielding successive pages of an OGC API response
+
+        Issues the first request as ``_request`` would, then follows each
+        response's ``next`` link until the results are exhausted. Subsequent
+        pages are always fetched with GET, since the ``next`` link is a URL
+        even when the first request was a POST.
+
+        @type path: string
+        @param path: path of request
+        @type method: string
+        @param method: HTTP method for the *first* request (default ``GET``)
+        @type data: string
+        @param data: request data payload for the first request
+        @type kwargs: dict
+        @param kwargs: ``dict`` of keyword value pair request parameters
+        @type max_pages: int
+        @param max_pages: stop after this many pages; ``None`` (default)
+                          fetches every page
+
+        @returns: generator of response ``dict`` pages
+        """
+
+        if max_pages is not None and max_pages < 1:
+            raise ValueError('max_pages must be a positive integer')
+
+        url = self._build_url(path)
+        page = self._request(method=method, path=path, data=data,
+                             kwargs=kwargs or {})
+        yield page
+
+        # Guards against a server whose next link cycles back to a page
+        # already seen, which would otherwise loop forever.
+        seen = {url}
+        pages = 1
+
+        while max_pages is None or pages < max_pages:
+            # Some services advertise a next link even on an exhausted page,
+            # so an empty feature list is the reliable end-of-results signal.
+            if not page.get('features'):
+                return
+
+            next_url = next_page_url(page.get('links', []), url)
+
+            if next_url is None or next_url in seen:
+                return
+
+            seen.add(next_url)
+            url = next_url
+            page = self._request(url=next_url)
+            pages += 1
+            yield page
 
 
 class Collections(API):
