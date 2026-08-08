@@ -22,9 +22,9 @@ from urllib.parse import urlsplit, urlencode, urlparse, parse_qs, urlunparse, pa
 import warnings
 
 from dateutil import parser
-import requests
 from requests.auth import AuthBase
 
+from owslib import transport
 from owslib.etree import etree, ParseError
 from owslib.namespaces import Namespaces
 
@@ -206,7 +206,7 @@ def openURL(url_base, data=None, method='Get', cookies=None, username=None, pass
     if cookies is not None:
         rkwargs['cookies'] = cookies
 
-    req = requests.request(method.upper(), url_base, headers=headers, **rkwargs)
+    req = transport.request(method.upper(), url_base, headers=headers, **rkwargs)
 
     if req.status_code == 400:
         raise ServiceException(req.text)
@@ -460,9 +460,9 @@ def http_post(url=None, request=None, lang='en-US', timeout=10, username=None, p
     rkwargs['cert'] = auth.cert
 
     if not isinstance(request, dict):
-        return requests.post(url, request, headers=headers_, **rkwargs)
+        return transport.post(url, request, headers=headers_, **rkwargs)
     else:
-        return requests.post(url, json=request, headers=headers_, **rkwargs)
+        return transport.post(url, json=request, headers=headers_, **rkwargs)
 
 
 def http_prepare(*args, **kwargs):
@@ -487,7 +487,7 @@ def http_prepare(*args, **kwargs):
     if 'verify' in rkwargs:
         auth.verify = rkwargs.pop('verify')
 
-    # Build keyword args for call to requests.get()
+    # Build keyword args for the call to the transport layer
     if auth.username and auth.password:
         rkwargs.setdefault('auth', (auth.username, auth.password))
     elif auth.auth_delegate is not None:
@@ -504,7 +504,7 @@ def http_prepare(*args, **kwargs):
 def http_get(*args, **kwargs):
     rkwargs = http_prepare(*args, **kwargs)
 
-    return requests.get(*args, **rkwargs)
+    return transport.get(*args, **rkwargs)
 
 
 def http_put(*args, **kwargs):
@@ -517,12 +517,12 @@ def http_put(*args, **kwargs):
         else:
             rkwargs['data'] = kwargs['data']
 
-    return requests.put(*args, **rkwargs)
+    return transport.put(*args, **rkwargs)
 
 
 def http_delete(*args, **kwargs):
     rkwargs = http_prepare(*args, **kwargs)
-    return requests.delete(*args, **rkwargs)
+    return transport.delete(*args, **rkwargs)
 
 
 def element_to_string(element, encoding=None, xml_declaration=False):
