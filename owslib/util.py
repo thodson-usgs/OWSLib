@@ -172,7 +172,15 @@ def openURL(url_base, data=None, method='Get', cookies=None, username=None, pass
             auth.password = password
         if cert:
             auth.cert = cert
-        verify = verify and auth.verify
+        # ``verify`` is tri-state: True, False, or a path to a CA bundle.
+        # ``verify and auth.verify`` collapses a path to True whenever
+        # auth.verify is True -- silently discarding the caller's trust
+        # store -- so combine the two explicitly instead. Either side
+        # turning verification off still wins.
+        if verify is False or auth.verify is False:
+            verify = False
+        elif auth.verify is not True:
+            verify = auth.verify
     else:
         auth = Authentication(username, password, cert, verify)
 
