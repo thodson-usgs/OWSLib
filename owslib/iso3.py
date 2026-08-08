@@ -1360,7 +1360,15 @@ class MD_FeatureCatalogueDescription(printable):
 
 class FC_FeatureCatalogue(object):
     """Process gfc:FC_FeatureCatalogue"""
-    def __init__(self, fc=None):
+    def __init__(self, namespaces, fc=None):
+        """
+        Parses FC_FeatureCatalogue XML subtree
+
+        :param namespaces: dict of XML namespaces, key is namespace, val is path
+        :param fc: FC_FeatureCatalogue etree.Element
+        """
+        self.namespaces = namespaces
+
         if fc is None:
             self.xml = None
             self.identifier = None
@@ -1394,11 +1402,19 @@ class FC_FeatureCatalogue(object):
 
             self.featuretypes = []
             for i in fc.findall(util.nspath_eval('gfc:featureType/gfc:FC_FeatureType', self.namespaces)):
-                self.featuretypes.append(FC_FeatureType(i))
+                self.featuretypes.append(FC_FeatureType(self.namespaces, i))
 
 class FC_FeatureType(object):
     """Process gfc:FC_FeatureType"""
-    def __init__(self, ft=None):
+    def __init__(self, namespaces, ft=None):
+        """
+        Parses FC_FeatureType XML subtree
+
+        :param namespaces: dict of XML namespaces, key is namespace, val is path
+        :param ft: FC_FeatureType etree.Element
+        """
+        self.namespaces = namespaces
+
         if ft is None:
             self.xml = None
             self.identifier = None
@@ -1433,12 +1449,21 @@ class FC_FeatureType(object):
                 self.aliases.append(util.testXMLValue(i))
 
             self.attributes = []
-            for i in ft.findall(util.nspath_eval('gfc:carrierOfCharacteristics/gfc:FC_FeatureAttribute', namespaces)):
-                self.attributes.append(FC_FeatureAttribute(i))
+            for i in ft.findall(util.nspath_eval('gfc:carrierOfCharacteristics/gfc:FC_FeatureAttribute',
+                                                 self.namespaces)):
+                self.attributes.append(FC_FeatureAttribute(self.namespaces, i))
 
 class FC_FeatureAttribute(object):
     """Process gfc:FC_FeatureAttribute"""
-    def __init__(self, fa=None):
+    def __init__(self, namespaces, fa=None):
+        """
+        Parses FC_FeatureAttribute XML subtree
+
+        :param namespaces: dict of XML namespaces, key is namespace, val is path
+        :param fa: FC_FeatureAttribute etree.Element
+        """
+        self.namespaces = namespaces
+
         if fa is None:
             self.xml = None
             self.membername = None
@@ -1466,11 +1491,19 @@ class FC_FeatureAttribute(object):
 
             self.listedvalues = []
             for i in fa.findall(util.nspath_eval('gfc:listedValue/gfc:FC_ListedValue', self.namespaces)):
-                self.listedvalues.append(FC_ListedValue(i))
+                self.listedvalues.append(FC_ListedValue(self.namespaces, i))
 
 class FC_ListedValue(object):
     """Process gfc:FC_ListedValue"""
-    def __init__(self, lv=None):
+    def __init__(self, namespaces, lv=None):
+        """
+        Parses FC_ListedValue XML subtree
+
+        :param namespaces: dict of XML namespaces, key is namespace, val is path
+        :param lv: FC_ListedValue etree.Element
+        """
+        self.namespaces = namespaces
+
         if lv is None:
             self.xml = None
             self.label = None
